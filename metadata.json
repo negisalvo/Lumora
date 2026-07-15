@@ -1,0 +1,6 @@
+{
+  "name": "Lumora",
+  "description": "An elegant Luma clone for event management, registrations, guest lists, calendars, and live event chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
