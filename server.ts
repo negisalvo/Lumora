@@ -18,7 +18,151 @@ import jwt from 'jsonwebtoken';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'lumora-super-jwt-secret-key-1337-prod';
 
+async function initializeDatabase() {
+  console.log('[Lumora DB] Checking & initializing database schema...');
+  
+  let execDb: any = db;
+  let adminPool: any = null;
+
+  if (process.env.SQL_ADMIN_USER && process.env.SQL_HOST) {
+    console.log('[Lumora DB] Using admin credentials for DDL/schema initialization...');
+    const pkg = await import('pg');
+    const { Pool } = pkg;
+    adminPool = new Pool({
+      host: process.env.SQL_HOST,
+      user: process.env.SQL_ADMIN_USER,
+      password: process.env.SQL_ADMIN_PASSWORD,
+      database: process.env.SQL_DB_NAME,
+      connectionTimeoutMillis: 15000,
+    });
+    const { drizzle } = await import('drizzle-orm/node-postgres');
+    execDb = drizzle(adminPool);
+  }
+
+  try {
+    // 1. Create Users Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "users" (
+        "id" SERIAL PRIMARY KEY,
+        "email" TEXT NOT NULL UNIQUE,
+        "password_hash" TEXT NOT NULL,
+        "name" TEXT,
+        "photo_url" TEXT,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "users" table.');
+
+    // 2. Create Events Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "events" (
+        "id" SERIAL PRIMARY KEY,
+        "title" TEXT NOT NULL,
+        "description" TEXT NOT NULL,
+        "cover_image" TEXT,
+        "start_date" TIMESTAMP NOT NULL,
+        "end_date" TIMESTAMP NOT NULL,
+        "location" TEXT NOT NULL,
+        "is_private" BOOLEAN DEFAULT false NOT NULL,
+        "capacity" INTEGER,
+        "approval_required" BOOLEAN DEFAULT false NOT NULL,
+        "organizer_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT,
+        "theme_color" TEXT DEFAULT '#3b82f6' NOT NULL,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "events" table.');
+
+    // 3. Create Registrations Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "registrations" (
+        "id" SERIAL PRIMARY KEY,
+        "event_id" INTEGER NOT NULL REFERENCES "events"("id") ON DELETE CASCADE,
+        "user_id" INTEGER REFERENCES "users"("id") ON DELETE CASCADE,
+        "guest_name" TEXT NOT NULL,
+        "guest_email" TEXT NOT NULL,
+        "status" TEXT DEFAULT 'approved' NOT NULL,
+        "ticket_type" TEXT DEFAULT 'free' NOT NULL,
+        "custom_answers" JSONB,
+        "referral_code" TEXT,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "registrations" table.');
+
+    // 4. Create Calendars Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "calendars" (
+        "id" SERIAL PRIMARY KEY,
+        "name" TEXT NOT NULL,
+        "description" TEXT,
+        "is_private" BOOLEAN DEFAULT false NOT NULL,
+        "owner_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "calendars" table.');
+
+    // 5. Create Calendar Events Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "calendar_events" (
+        "id" SERIAL PRIMARY KEY,
+        "calendar_id" INTEGER NOT NULL REFERENCES "calendars"("id") ON DELETE CASCADE,
+        "event_id" INTEGER NOT NULL REFERENCES "events"("id") ON DELETE CASCADE
+      );
+    `);
+    console.log('[Lumora DB] Verified "calendar_events" table.');
+
+    // 6. Create Messages Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "messages" (
+        "id" SERIAL PRIMARY KEY,
+        "event_id" INTEGER NOT NULL REFERENCES "events"("id") ON DELETE CASCADE,
+        "user_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+        "message" TEXT NOT NULL,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "messages" table.');
+
+    // 7. Create Referrals Table
+    await execDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS "referrals" (
+        "id" SERIAL PRIMARY KEY,
+        "event_id" INTEGER NOT NULL REFERENCES "events"("id") ON DELETE CASCADE,
+        "referrer_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT,
+        "referee_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT,
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    console.log('[Lumora DB] Verified "referrals" table.');
+
+    console.log('[Lumora DB] All database tables are verified and ready.');
+    
+    if (adminPool) {
+      await adminPool.end();
+      console.log('[Lumora DB] Closed admin pool connection.');
+    }
+  } catch (error) {
+    console.error('[Lumora DB] Fatal error initializing database tables:', error);
+    if (adminPool) {
+      try {
+        await adminPool.end();
+      } catch (e) {}
+    }
+    throw error;
+  }
+}
+
 async function startServer() {
+  console.log('[Lumora Backend] Initiating server startup sequences...');
+  try {
+    await initializeDatabase();
+  } catch (dbError) {
+    console.error('[Lumora Backend] Database initialization failed. Aborting startup.', dbError);
+    process.exit(1);
+  }
+
   const app = express();
   const PORT = 3000;
 
