@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './lib/auth-context.tsx';
 import { BrowseView } from './components/BrowseView.tsx';
 import { EventDetailView } from './components/EventDetailView.tsx';
@@ -15,11 +15,19 @@ import { Sparkles, LogOut, Calendar, Plus, Compass, LayoutDashboard, User } from
 type ActiveView = 'browse' | 'detail' | 'create' | 'dashboard' | 'calendars';
 
 function AppShell() {
-  const { user, loading, loginWithGoogle, logout, token } = useAuth();
+  const { user, loading, login, register, logout, token } = useAuth();
   const [view, setView] = useState<ActiveView>('browse');
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
 
-  // Sync state with URL hash router if desired, or let simple local state manage view changes
+  // Auth modal interactive states
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+
   const handleSelectEvent = (eventId: number) => {
     setSelectedEventId(eventId);
     setView('detail');
@@ -30,8 +38,148 @@ function AppShell() {
     setView('detail');
   };
 
+  const openAuthModal = (tab: 'login' | 'register' = 'login') => {
+    setAuthModalTab(tab);
+    setLocalError(null);
+    setIsAuthModalOpen(true);
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    try {
+      if (authModalTab === 'login') {
+        await login(email, password);
+      } else {
+        await register(email, password, name || undefined, photoUrl || undefined);
+      }
+      setIsAuthModalOpen(false);
+      // Reset form fields
+      setEmail('');
+      setPassword('');
+      setName('');
+      setPhotoUrl('');
+    } catch (err: any) {
+      setLocalError(err.message || 'Authentication process failed.');
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA]" id="lumora-app-shell">
+      
+      {/* Dynamic Native Login / Register Modal */}
+      {isAuthModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs animate-fade-in" id="auth-form-modal">
+          <div className="bg-white rounded-2xl border border-[#EEEEEE] shadow-2xl max-w-sm w-full overflow-hidden">
+            {/* Decorative Top Accent */}
+            <div className="h-2 bg-black"></div>
+            
+            <div className="p-6">
+              <div className="flex justify-between items-center mb-6">
+                <h3 className="text-sm font-bold text-black uppercase font-mono tracking-wider">
+                  {authModalTab === 'login' ? 'Welcome Back' : 'Create Account'}
+                </h3>
+                <button
+                  onClick={() => {
+                    setIsAuthModalOpen(false);
+                    setLocalError(null);
+                  }}
+                  className="text-[#999999] hover:text-black font-mono font-bold text-sm cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {localError && (
+                <div className="p-3 mb-4 bg-[#FFF5F5] border border-[#FFE3E3] text-red-600 text-xs rounded-lg font-sans">
+                  {localError}
+                </div>
+              )}
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                {authModalTab === 'register' && (
+                  <>
+                    <div>
+                      <label className="block text-[10px] font-bold text-[#666666] uppercase font-mono mb-1">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Alex Green"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#F5F5F5] border-none rounded-lg text-xs focus:ring-1 focus:ring-black outline-none transition"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-[#666666] uppercase font-mono mb-1">
+                        Photo URL (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://images.unsplash.com/..."
+                        value={photoUrl}
+                        onChange={(e) => setPhotoUrl(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#F5F5F5] border-none rounded-lg text-xs focus:ring-1 focus:ring-black outline-none transition"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-bold text-[#666666] uppercase font-mono mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="alex@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#F5F5F5] border-none rounded-lg text-xs focus:ring-1 focus:ring-black outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-[#666666] uppercase font-mono mb-1">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#F5F5F5] border-none rounded-lg text-xs focus:ring-1 focus:ring-black outline-none transition"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-black text-white text-xs font-semibold rounded-full hover:bg-[#222222] transition mt-2 cursor-pointer"
+                >
+                  {authModalTab === 'login' ? 'Sign In' : 'Register Now'}
+                </button>
+              </form>
+
+              <div className="mt-6 pt-4 border-t border-[#EEEEEE] text-center">
+                <button
+                  onClick={() => {
+                    setAuthModalTab(authModalTab === 'login' ? 'register' : 'login');
+                    setLocalError(null);
+                  }}
+                  className="text-xs text-black font-semibold hover:underline cursor-pointer"
+                >
+                  {authModalTab === 'login' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1. Header Navigation Bar */}
       <header className="sticky top-0 z-40 w-full bg-white border-b border-[#EEEEEE] shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -104,24 +252,24 @@ function AppShell() {
               <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin"></div>
             ) : user ? (
               <div className="flex items-center gap-2 bg-[#F5F5F5] p-1 pr-3 rounded-full border border-[#EEEEEE]">
-                {user.photoURL ? (
+                {user.photoUrl ? (
                   <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'User'}
+                    src={user.photoUrl}
+                    alt={user.name || 'User'}
                     className="w-7 h-7 rounded-full object-cover"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <div className="w-7 h-7 rounded-full bg-black text-white font-bold flex items-center justify-center text-[10px]">
-                    {user.displayName?.split(' ').map(n => n[0]).join('').substring(0, 2) || 'JD'}
+                    {user.name?.split(' ').map(n => n[0]).join('').substring(0, 2) || 'U'}
                   </div>
                 )}
                 <span className="hidden sm:inline text-xs font-semibold text-[#111111] shrink-0">
-                  {user.displayName?.split(' ')[0]}
+                  {user.name?.split(' ')[0]}
                 </span>
                 <button
                   onClick={logout}
-                  className="p-1 text-[#999999] hover:text-black rounded-full transition"
+                  className="p-1 text-[#999999] hover:text-black rounded-full transition cursor-pointer"
                   title="Logout"
                   id="header-logout-btn"
                 >
@@ -130,8 +278,8 @@ function AppShell() {
               </div>
             ) : (
               <button
-                onClick={loginWithGoogle}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#F5F5F5] hover:bg-[#EEEEEE] text-[#111111] text-xs font-semibold rounded-full transition"
+                onClick={() => openAuthModal('login')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#F5F5F5] hover:bg-[#EEEEEE] text-[#111111] text-xs font-semibold rounded-full transition cursor-pointer"
                 id="header-login-btn"
               >
                 <User className="w-3.5 h-3.5" /> Log In
@@ -145,7 +293,7 @@ function AppShell() {
                   setView('create');
                   setSelectedEventId(null);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-black hover:bg-[#222222] text-white text-xs font-semibold rounded-full transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-black hover:bg-[#222222] text-white text-xs font-semibold rounded-full transition cursor-pointer"
                 id="header-create-btn"
               >
                 <Plus className="w-3.5 h-3.5" /> Create Event
@@ -200,6 +348,7 @@ function AppShell() {
           <BrowseView
             onSelectEvent={handleSelectEvent}
             onNavigateToCreate={() => setView('create')}
+            onOpenAuthModal={() => openAuthModal('login')}
             token={token}
           />
         )}
@@ -208,6 +357,7 @@ function AppShell() {
           <EventDetailView
             eventId={selectedEventId}
             onBack={() => setView('browse')}
+            onOpenAuthModal={() => openAuthModal('login')}
             token={token}
           />
         )}

@@ -13,6 +13,10 @@ import {
 } from './src/db/schema.ts';
 import { requireAuth, optionalAuth, AuthRequest } from './src/middleware/auth.ts';
 import { eq, and, or, like, desc, sql } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+const JWT_SECRET = process.env.JWT_SECRET || 'lumora-super-jwt-secret-key-1337-prod';
 
 async function startServer() {
   const app = express();
@@ -22,38 +26,147 @@ async function startServer() {
 
   // --- API ROUTES ---
 
-  // 1. Sync User Profile
-  app.post('/api/users/sync', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const { email, name, picture } = req.user!;
-      const uid = req.user!.uid;
+  // 1. Authentication Endpoints
 
-      if (!email) {
-        return res.status(400).json({ error: 'Email is required from auth token' });
+  // Register New User
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const { email, password, name, photoUrl } = req.body;
+
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required' });
       }
 
-      const result = await db
+      const normalizedEmail = email.trim().toLowerCase();
+
+      // Check if user already exists
+      const existingUser = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, normalizedEmail));
+
+      if (existingUser.length > 0) {
+        return res.status(400).json({ error: 'An account with this email already exists' });
+      }
+
+      // Hash password
+      const passwordHash = await bcrypt.hash(password, 10);
+
+      // Create user record
+      const newUsers = await db
         .insert(users)
         .values({
-          uid,
-          email,
-          name: name || null,
-          photoUrl: picture || null,
-        })
-        .onConflictDoUpdate({
-          target: users.uid,
-          set: {
-            email,
-            name: name || null,
-            photoUrl: picture || null,
-          },
+          email: normalizedEmail,
+          passwordHash,
+          name: name ? name.trim() : null,
+          photoUrl: photoUrl || null,
         })
         .returning();
 
-      return res.json({ success: true, user: result[0] });
+      const createdUser = newUsers[0];
+
+      // Sign JWT
+      const token = jwt.sign(
+        { id: createdUser.id, email: createdUser.email, name: createdUser.name },
+        JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+
+      return res.status(201).json({
+        success: true,
+        token,
+        user: {
+          id: createdUser.id,
+          email: createdUser.email,
+          name: createdUser.name,
+          photoUrl: createdUser.photoUrl,
+          createdAt: createdUser.createdAt,
+        },
+      });
     } catch (err: any) {
-      console.error('User sync failed:', err);
-      return res.status(500).json({ error: 'Failed to sync user: ' + err.message });
+      console.error('Registration failed:', err);
+      return res.status(500).json({ error: 'Registration failed: ' + err.message });
+    }
+  });
+
+  // Login Existing User
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const { email, password } = req.body;
+
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required' });
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+
+      // Fetch user
+      const foundUsers = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, normalizedEmail));
+
+      if (foundUsers.length === 0) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      const userRecord = foundUsers[0];
+
+      // Compare password
+      const isPasswordValid = await bcrypt.compare(password, userRecord.passwordHash);
+      if (!isPasswordValid) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      // Sign JWT
+      const token = jwt.sign(
+        { id: userRecord.id, email: userRecord.email, name: userRecord.name },
+        JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+
+      return res.json({
+        success: true,
+        token,
+        user: {
+          id: userRecord.id,
+          email: userRecord.email,
+          name: userRecord.name,
+          photoUrl: userRecord.photoUrl,
+          createdAt: userRecord.createdAt,
+        },
+      });
+    } catch (err: any) {
+      console.error('Login failed:', err);
+      return res.status(500).json({ error: 'Login failed: ' + err.message });
+    }
+  });
+
+  // Get Current Profile Details
+  app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const userProfile = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id));
+
+      if (userProfile.length === 0) {
+        return res.status(404).json({ error: 'User profile not found' });
+      }
+
+      const profile = userProfile[0];
+      return res.json({
+        user: {
+          id: profile.id,
+          email: profile.email,
+          name: profile.name,
+          photoUrl: profile.photoUrl,
+          createdAt: profile.createdAt,
+        },
+      });
+    } catch (err: any) {
+      console.error('Fetch profile failed:', err);
+      return res.status(500).json({ error: 'Failed to retrieve profile data' });
     }
   });
 
@@ -78,7 +191,7 @@ async function startServer() {
       const organizerList = await db
         .select()
         .from(users)
-        .where(eq(users.uid, eventItem.organizerId));
+        .where(eq(users.id, eventItem.organizerId));
       const organizer = organizerList[0] || null;
 
       // Guest stats
@@ -96,7 +209,7 @@ async function startServer() {
       let isUserRegistered = false;
 
       if (req.user) {
-        const userReg = allRegs.find((r) => r.userId === req.user!.uid);
+        const userReg = allRegs.find((r) => r.userId === req.user!.id);
         if (userReg) {
           isUserRegistered = true;
           userRegStatus = userReg.status;
@@ -130,13 +243,13 @@ async function startServer() {
 
       if (req.user && tab === 'mine') {
         // Organizer events
-        queryCondition = eq(events.organizerId, req.user.uid);
+        queryCondition = eq(events.organizerId, req.user.id);
       } else if (req.user && tab === 'attending') {
         // Events current user RSVP'd for
         const rsvps = await db
           .select({ eventId: registrations.eventId })
           .from(registrations)
-          .where(eq(registrations.userId, req.user.uid));
+          .where(eq(registrations.userId, req.user.id));
 
         const eventIds = rsvps.map((r) => r.eventId);
         if (eventIds.length === 0) {
@@ -166,7 +279,7 @@ async function startServer() {
       // Append stats to each event
       const enrichedEvents = await Promise.all(
         rawEvents.map(async (ev) => {
-          const orgList = await db.select().from(users).where(eq(users.uid, ev.organizerId));
+          const orgList = await db.select().from(users).where(eq(users.id, ev.organizerId));
           const org = orgList[0] || null;
 
           const approvedRegs = await db
@@ -222,7 +335,7 @@ async function startServer() {
           isPrivate: !!isPrivate,
           capacity: capacity ? parseInt(capacity) : null,
           approvalRequired: !!approvalRequired,
-          organizerId: req.user!.uid,
+          organizerId: req.user!.id,
           themeColor: themeColor || '#3b82f6',
         })
         .returning();
@@ -256,7 +369,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      if (existing[0].organizerId !== req.user!.uid) {
+      if (existing[0].organizerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized: Only organizers can edit' });
       }
 
@@ -294,7 +407,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      if (existing[0].organizerId !== req.user!.uid) {
+      if (existing[0].organizerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized' });
       }
 
@@ -336,7 +449,7 @@ async function startServer() {
             .insert(registrations)
             .values({
               eventId,
-              userId: req.user?.uid || null,
+              userId: req.user?.id || null,
               guestName,
               guestEmail,
               status: 'waitlisted',
@@ -360,7 +473,7 @@ async function startServer() {
         .insert(registrations)
         .values({
           eventId,
-          userId: req.user?.uid || null,
+          userId: req.user?.id || null,
           guestName,
           guestEmail,
           status: initialStatus,
@@ -371,15 +484,18 @@ async function startServer() {
         .returning();
 
       // Log invitation referral if applicable
-      if (referralCode && req.user && referralCode !== req.user.uid) {
-        await db
-          .insert(referrals)
-          .values({
-            eventId,
-            referrerId: referralCode,
-            refereeId: req.user.uid,
-          })
-          .catch((err) => console.warn('Referral logging caught error:', err));
+      if (referralCode && req.user && referralCode !== String(req.user.id)) {
+        const referrerId = parseInt(referralCode);
+        if (!isNaN(referrerId)) {
+          await db
+            .insert(referrals)
+            .values({
+              eventId,
+              referrerId,
+              refereeId: req.user.id,
+            })
+            .catch((err) => console.warn('Referral logging caught error:', err));
+        }
       }
 
       return res.status(201).json(newReg[0]);
@@ -395,7 +511,7 @@ async function startServer() {
       const myRegs = await db
         .select()
         .from(registrations)
-        .where(eq(registrations.userId, req.user!.uid));
+        .where(eq(registrations.userId, req.user!.id));
 
       const enriched = await Promise.all(
         myRegs.map(async (reg) => {
@@ -425,7 +541,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      if (evList[0].organizerId !== req.user!.uid) {
+      if (evList[0].organizerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized access to guest list' });
       }
 
@@ -465,7 +581,7 @@ async function startServer() {
       const reg = regList[0];
 
       const evList = await db.select().from(events).where(eq(events.id, reg.eventId));
-      if (evList.length === 0 || evList[0].organizerId !== req.user!.uid) {
+      if (evList.length === 0 || evList[0].organizerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized to update registration' });
       }
 
@@ -490,7 +606,7 @@ async function startServer() {
       let conditions = eq(calendars.isPrivate, false);
 
       if (req.user) {
-        conditions = or(eq(calendars.isPrivate, false), eq(calendars.ownerId, req.user.uid)) as any;
+        conditions = or(eq(calendars.isPrivate, false), eq(calendars.ownerId, req.user.id)) as any;
       }
 
       const list = await db.select().from(calendars).where(conditions);
@@ -529,7 +645,7 @@ async function startServer() {
           name,
           description: description || '',
           isPrivate: !!isPrivate,
-          ownerId: req.user!.uid,
+          ownerId: req.user!.id,
         })
         .returning();
 
@@ -551,7 +667,7 @@ async function startServer() {
       }
       const cal = calList[0];
 
-      if (cal.isPrivate && (!req.user || cal.ownerId !== req.user.uid)) {
+      if (cal.isPrivate && (!req.user || cal.ownerId !== req.user.id)) {
         return res.status(403).json({ error: 'Private calendar access restricted' });
       }
 
@@ -596,7 +712,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Calendar not found' });
       }
 
-      if (calList[0].ownerId !== req.user!.uid) {
+      if (calList[0].ownerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized to add to this calendar' });
       }
 
@@ -633,7 +749,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Calendar not found' });
       }
 
-      if (calList[0].ownerId !== req.user!.uid) {
+      if (calList[0].ownerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized to edit this calendar' });
       }
 
@@ -666,7 +782,7 @@ async function startServer() {
 
       const enriched = await Promise.all(
         list.map(async (msg) => {
-          const usrList = await db.select().from(users).where(eq(users.uid, msg.userId));
+          const usrList = await db.select().from(users).where(eq(users.id, msg.userId));
           const usr = usrList[0] || null;
           return {
             ...msg,
@@ -697,7 +813,7 @@ async function startServer() {
         .insert(messages)
         .values({
           eventId,
-          userId: req.user!.uid,
+          userId: req.user!.id,
           message: message.trim(),
         })
         .returning();
@@ -705,7 +821,7 @@ async function startServer() {
       const userProfile = await db
         .select()
         .from(users)
-        .where(eq(users.uid, req.user!.uid));
+        .where(eq(users.id, req.user!.id));
 
       return res.status(201).json({
         ...saved[0],
@@ -728,11 +844,11 @@ async function startServer() {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      if (evList[0].organizerId !== req.user!.uid) {
+      if (evList[0].organizerId !== req.user!.id) {
         return res.status(403).json({ error: 'Unauthorized access to analytics' });
       }
 
-      // Group referrals count by referrer code (which represents a user.uid)
+      // Group referrals count by referrer code (which represents a user ID as a string)
       const referralsList = await db
         .select()
         .from(registrations)
@@ -747,7 +863,17 @@ async function startServer() {
 
       const leaderboard = await Promise.all(
         Object.keys(tallies).map(async (refCode) => {
-          const usrList = await db.select().from(users).where(eq(users.uid, refCode));
+          const referrerId = parseInt(refCode);
+          if (isNaN(referrerId)) {
+            return {
+              referrerName: 'Anonymous Friend',
+              referrerEmail: '',
+              referrerPhoto: null,
+              inviteCount: tallies[refCode],
+            };
+          }
+
+          const usrList = await db.select().from(users).where(eq(users.id, referrerId));
           const usr = usrList[0] || null;
           return {
             referrerName: usr?.name || 'Anonymous Friend',

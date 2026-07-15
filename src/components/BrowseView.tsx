@@ -6,15 +6,17 @@ import { EventWithStats } from '../types.ts';
 interface BrowseViewProps {
   onSelectEvent: (eventId: number) => void;
   onNavigateToCreate: () => void;
+  onOpenAuthModal?: () => void;
   token: string | null;
 }
 
 export const BrowseView: React.FC<BrowseViewProps> = ({
   onSelectEvent,
   onNavigateToCreate,
+  onOpenAuthModal,
   token,
 }) => {
-  const { user, loginWithGoogle } = useAuth();
+  const { user } = useAuth();
   const [events, setEvents] = useState<EventWithStats[]>([]);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'all' | 'mine' | 'attending'>('all');
@@ -82,11 +84,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               </button>
             ) : (
               <button
-                onClick={loginWithGoogle}
+                onClick={onOpenAuthModal}
                 className="inline-flex items-center gap-2 px-6 py-2.5 bg-black hover:bg-[#222222] text-white font-semibold text-xs rounded-full transition"
                 id="hero-login-btn"
               >
-                Sign In with Google to Host Events
+                Sign In to Host Events
               </button>
             )}
           </div>

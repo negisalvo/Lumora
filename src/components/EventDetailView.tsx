@@ -22,21 +22,23 @@ interface EventDetailViewProps {
   eventId: number;
   onBack: () => void;
   token: string | null;
+  onOpenAuthModal?: () => void;
 }
 
 export const EventDetailView: React.FC<EventDetailViewProps> = ({
   eventId,
   onBack,
   token,
+  onOpenAuthModal,
 }) => {
-  const { user, loginWithGoogle } = useAuth();
+  const { user } = useAuth();
   const [event, setEvent] = useState<EventWithStats | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [chatMessage, setChatMessage] = useState('');
   const [loading, setLoading] = useState(true);
 
   // RSVP Form State
-  const [guestName, setGuestName] = useState(user?.displayName || '');
+  const [guestName, setGuestName] = useState(user?.name || '');
   const [guestEmail, setGuestEmail] = useState(user?.email || '');
   const [dietary, setDietary] = useState('');
   const [ticketType, setTicketType] = useState<'free' | 'paid'>('free');
@@ -89,7 +91,7 @@ export const EventDetailView: React.FC<EventDetailViewProps> = ({
   // Sync user info with RSVP inputs
   useEffect(() => {
     if (user) {
-      setGuestName(user.displayName || '');
+      setGuestName(user.name || '');
       setGuestEmail(user.email || '');
     }
   }, [user]);
@@ -217,7 +219,7 @@ export const EventDetailView: React.FC<EventDetailViewProps> = ({
 
   const getCopyReferralLink = () => {
     if (!user) return '';
-    return `${window.location.origin}/?ref=${user.uid}`;
+    return `${window.location.origin}/?ref=${user.id}`;
   };
 
   const handleCopyLink = () => {
@@ -645,7 +647,7 @@ export const EventDetailView: React.FC<EventDetailViewProps> = ({
               ) : (
                 <div className="text-center py-1">
                   <button
-                    onClick={loginWithGoogle}
+                    onClick={onOpenAuthModal}
                     className="text-xs text-black font-semibold hover:underline cursor-pointer"
                   >
                     Log In to Live Chat

@@ -178,7 +178,7 @@ export const CalendarsView: React.FC<CalendarsViewProps> = ({
     alert(`Subscription Success! Feed URL:\nwebcal://${window.location.host}/feeds/calendar_${selectedCalendar.id}.ics\n\nAdded to your Google Calendar & Apple Calendar!`);
   };
 
-  const isOwner = selectedCalendar && user && selectedCalendar.ownerId === user.uid;
+  const isOwner = selectedCalendar && user && selectedCalendar.ownerId === user.id;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8" id="calendars-view-container">

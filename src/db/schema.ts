@@ -1,10 +1,11 @@
 import { relations } from 'drizzle-orm';
 import { integer, pgTable, serial, text, timestamp, boolean, jsonb } from 'drizzle-orm/pg-core';
 
-// 1. Users Table
+// 1. Users Table (Password-based auth using bcrypt)
 export const users = pgTable('users', {
-  uid: text('uid').primaryKey(), // Firebase Auth UID
-  email: text('email').notNull(),
+  id: serial('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
   name: text('name'),
   photoUrl: text('photo_url'),
   createdAt: timestamp('created_at').defaultNow(),
@@ -22,7 +23,7 @@ export const events = pgTable('events', {
   isPrivate: boolean('is_private').default(false).notNull(),
   capacity: integer('capacity'), // null = unlimited
   approvalRequired: boolean('approval_required').default(false).notNull(),
-  organizerId: text('organizer_id').references(() => users.uid).notNull(),
+  organizerId: integer('organizer_id').references(() => users.id).notNull(),
   themeColor: text('theme_color').default('#3b82f6').notNull(), // hex color code
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -33,7 +34,7 @@ export const registrations = pgTable('registrations', {
   eventId: integer('event_id')
     .references(() => events.id, { onDelete: 'cascade' })
     .notNull(),
-  userId: text('user_id').references(() => users.uid, { onDelete: 'cascade' }),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
   guestName: text('guest_name').notNull(),
   guestEmail: text('guest_email').notNull(),
   status: text('status').default('approved').notNull(), // 'approved', 'pending', 'waitlisted', 'rejected'
@@ -49,7 +50,7 @@ export const calendars = pgTable('calendars', {
   name: text('name').notNull(),
   description: text('description'),
   isPrivate: boolean('is_private').default(false).notNull(),
-  ownerId: text('owner_id').references(() => users.uid).notNull(),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -70,8 +71,8 @@ export const messages = pgTable('messages', {
   eventId: integer('event_id')
     .references(() => events.id, { onDelete: 'cascade' })
     .notNull(),
-  userId: text('user_id')
-    .references(() => users.uid, { onDelete: 'cascade' })
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
   message: text('message').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
@@ -83,8 +84,8 @@ export const referrals = pgTable('referrals', {
   eventId: integer('event_id')
     .references(() => events.id, { onDelete: 'cascade' })
     .notNull(),
-  referrerId: text('referrer_id').references(() => users.uid).notNull(),
-  refereeId: text('referee_id').references(() => users.uid).notNull(),
+  referrerId: integer('referrer_id').references(() => users.id).notNull(),
+  refereeId: integer('referee_id').references(() => users.id).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -100,7 +101,7 @@ export const usersRelations = relations(users, ({ many }) => ({
 export const eventsRelations = relations(events, ({ one, many }) => ({
   organizer: one(users, {
     fields: [events.organizerId],
-    references: [users.uid],
+    references: [users.id],
   }),
   registrations: many(registrations),
   calendarEvents: many(calendarEvents),
@@ -115,14 +116,14 @@ export const registrationsRelations = relations(registrations, ({ one }) => ({
   }),
   user: one(users, {
     fields: [registrations.userId],
-    references: [users.uid],
+    references: [users.id],
   }),
 }));
 
 export const calendarsRelations = relations(calendars, ({ one, many }) => ({
   owner: one(users, {
     fields: [calendars.ownerId],
-    references: [users.uid],
+    references: [users.id],
   }),
   calendarEvents: many(calendarEvents),
 }));
@@ -145,6 +146,6 @@ export const messagesRelations = relations(messages, ({ one }) => ({
   }),
   user: one(users, {
     fields: [messages.userId],
-    references: [users.uid],
+    references: [users.id],
   }),
 }));

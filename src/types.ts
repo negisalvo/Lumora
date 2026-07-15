@@ -1,5 +1,5 @@
 export interface User {
-  uid: string;
+  id: number;
   email: string;
   name: string | null;
   photoUrl: string | null;
@@ -17,7 +17,7 @@ export interface Event {
   isPrivate: boolean;
   capacity: number | null;
   approvalRequired: boolean;
-  organizerId: string;
+  organizerId: number;
   themeColor: string;
   createdAt?: string;
 }
@@ -36,7 +36,7 @@ export interface EventWithStats extends Event {
 export interface Registration {
   id: number;
   eventId: number;
-  userId: string | null;
+  userId: number | null;
   guestName: string;
   guestEmail: string;
   status: 'approved' | 'pending' | 'waitlisted' | 'rejected';
@@ -51,7 +51,7 @@ export interface Calendar {
   name: string;
   description: string | null;
   isPrivate: boolean;
-  ownerId: string;
+  ownerId: number;
   createdAt?: string;
 }
 
@@ -62,7 +62,7 @@ export interface CalendarWithEventCount extends Calendar {
 export interface Message {
   id: number;
   eventId: number;
-  userId: string;
+  userId: number;
   message: string;
   createdAt: string;
   userName?: string | null;
@@ -72,8 +72,8 @@ export interface Message {
 export interface Referral {
   id: number;
   eventId: number;
-  referrerId: string;
-  refereeId: string;
+  referrerId: number;
+  refereeId: number;
   createdAt: string;
 }
 
